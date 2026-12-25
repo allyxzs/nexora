@@ -1,0 +1,16 @@
+{
+  "name": "NEXORA — Proactive Intelligence System",
+  "short_name": "NEXORA",
+  "description": "See problems before they happen. Inteligência proativa para operações de pequenos negócios.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#071426",
+  "theme_color": "#071426",
+  "icons": [
+    {
+      "src": "/nexora-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

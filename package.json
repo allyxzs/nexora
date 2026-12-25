@@ -1,0 +1,21 @@
+{
+  "name": "nexora",
+  "version": "0.1.0",
+  "private": true,
+  "description": "NEXORA — Proactive Intelligence System. See problems before they happen.",
+  "packageManager": "pnpm@11.25.0",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "dev": "pnpm --parallel --filter @nexora/api --filter @nexora/web dev",
+    "dev:api": "pnpm --filter @nexora/api dev",
+    "dev:web": "pnpm --filter @nexora/web dev",
+    "build": "pnpm --filter @nexora/engine build && pnpm --filter @nexora/api build && pnpm --filter @nexora/web build",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm --filter @nexora/engine test"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.2"
+  }
+}
