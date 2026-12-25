@@ -69,20 +69,20 @@ export function QuickSaleDrawer({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex justify-end bg-black/65 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex justify-end bg-black/70 backdrop-blur-sm"
       onClick={onClose}
     >
       <div
-        className="animate-fade-up flex h-full w-full max-w-md flex-col border-l border-cyan-400/25 bg-[#071426] p-6 shadow-2xl"
+        className="animate-fade-up flex h-full w-full max-w-md flex-col border-l border-white/[0.09] bg-[#0D1322] p-6 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between border-b border-white/10 pb-4">
+        <div className="flex items-center justify-between border-b border-white/[0.07] pb-4">
           <div className="flex items-center gap-2.5">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-cyan-400/35 bg-cyan-400/15 text-cyan-300">
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-sky-400/30 bg-sky-500/12 text-sky-300">
               <ShoppingCart className="h-4 w-4" />
             </span>
             <div>
-              <h2 className="text-base font-bold text-white">Venda Rápida</h2>
+              <h2 className="text-sm font-bold text-white">Venda Rápida</h2>
               <p className="text-xs text-slate-400">
                 Simulação determinística instantânea
               </p>
@@ -91,7 +91,7 @@ export function QuickSaleDrawer({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg border border-white/10 p-1.5 text-slate-400 hover:text-white"
+            className="rounded-lg border border-white/[0.08] p-1.5 text-slate-400 hover:text-white"
             aria-label="Fechar venda rápida"
           >
             <X className="h-4 w-4" />
@@ -105,7 +105,7 @@ export function QuickSaleDrawer({
               <select
                 value={productId}
                 onChange={(e) => setProductId(e.target.value)}
-                className="mt-1.5 w-full rounded-xl border border-white/15 bg-[#050E1D] px-3.5 py-2.5 text-sm text-white outline-none focus:border-cyan-400"
+                className="mt-1.5 w-full rounded-xl border border-white/[0.1] bg-[#090E1B] px-3.5 py-2.5 text-sm text-white outline-none focus:border-sky-400"
               >
                 {products.map((p) => (
                   <option key={p.id} value={p.id}>
@@ -124,7 +124,7 @@ export function QuickSaleDrawer({
                   required
                   value={quantity}
                   onChange={(e) => setQuantity(Math.max(1, Number(e.target.value)))}
-                  className="mt-1.5 w-full rounded-xl border border-white/15 bg-[#050E1D] px-3.5 py-2.5 font-mono text-sm text-white outline-none focus:border-cyan-400"
+                  className="mt-1.5 w-full rounded-xl border border-white/[0.1] bg-[#090E1B] px-3.5 py-2.5 font-mono text-sm text-white outline-none focus:border-sky-400"
                 />
               </label>
 
@@ -133,7 +133,7 @@ export function QuickSaleDrawer({
                 <select
                   value={channel}
                   onChange={(e) => setChannel(e.target.value as SaleRecord['channel'])}
-                  className="mt-1.5 w-full rounded-xl border border-white/15 bg-[#050E1D] px-3.5 py-2.5 text-sm text-white outline-none focus:border-cyan-400"
+                  className="mt-1.5 w-full rounded-xl border border-white/[0.1] bg-[#090E1B] px-3.5 py-2.5 text-sm text-white outline-none focus:border-sky-400"
                 >
                   <option value="WHATSAPP">WhatsApp</option>
                   <option value="BALCAO">Balcão</option>
@@ -143,40 +143,39 @@ export function QuickSaleDrawer({
               </label>
             </div>
 
-            {/* Live predictive impact preview */}
             {selectedProduct && selectedForecast && (
-              <div className="rounded-2xl border border-cyan-400/25 bg-gradient-to-br from-cyan-400/10 to-[#050E1D] p-4">
-                <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-cyan-300">
+              <div className="rounded-xl border border-sky-400/25 bg-[#090E1B] p-4">
+                <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-sky-400">
                   <Sparkles className="h-3.5 w-3.5" />
                   Impacto Previsto Antes de Confirmar
                 </div>
 
                 <div className="mt-3 grid grid-cols-2 gap-3">
-                  <div className="rounded-xl border border-white/10 bg-[#050E1D]/80 p-3">
-                    <p className="text-[11px] text-slate-400">Saldo em Estoque</p>
+                  <div className="rounded-lg border border-white/[0.06] bg-[#111829] p-3">
+                    <p className="text-[10.5px] text-slate-400">Saldo em Estoque</p>
                     <p className="mt-1 flex items-center gap-1.5 font-mono text-sm font-bold text-white">
                       <span>{selectedProduct.currentStock}</span>
-                      <ArrowRight className="h-3.5 w-3.5 text-cyan-400" />
-                      <span className={projectedStock <= selectedProduct.minStock ? 'text-rose-300' : 'text-cyan-300'}>
+                      <ArrowRight className="h-3.5 w-3.5 text-sky-400" />
+                      <span className={projectedStock <= selectedProduct.minStock ? 'text-rose-300' : 'text-sky-300'}>
                         {projectedStock} un.
                       </span>
                     </p>
                   </div>
 
-                  <div className="rounded-xl border border-white/10 bg-[#050E1D]/80 p-3">
-                    <p className="text-[11px] text-slate-400">Nova Cobertura</p>
+                  <div className="rounded-lg border border-white/[0.06] bg-[#111829] p-3">
+                    <p className="text-[10.5px] text-slate-400">Nova Cobertura</p>
                     <p className="mt-1 flex items-center gap-1.5 font-mono text-sm font-bold text-white">
                       <span>
                         {selectedForecast.daysUntilStockout !== null
                           ? `${Math.round(selectedForecast.daysUntilStockout)}d`
                           : '—'}
                       </span>
-                      <ArrowRight className="h-3.5 w-3.5 text-cyan-400" />
+                      <ArrowRight className="h-3.5 w-3.5 text-sky-400" />
                       <span
                         className={
                           projectedDays !== null && projectedDays <= selectedProduct.leadTimeDays
                             ? 'text-rose-300'
-                            : 'text-teal-300'
+                            : 'text-emerald-300'
                         }
                       >
                         {projectedDays !== null ? `${projectedDays}d` : '—'}
@@ -185,15 +184,15 @@ export function QuickSaleDrawer({
                   </div>
                 </div>
 
-                <div className="mt-3 flex items-center justify-between border-t border-white/10 pt-3 text-xs">
+                <div className="mt-3 flex items-center justify-between border-t border-white/[0.06] pt-3 text-xs">
                   <span className="text-slate-400">Valor total da venda</span>
-                  <span className="font-mono text-sm font-bold text-cyan-300">
+                  <span className="font-mono text-sm font-bold text-sky-300">
                     {formatBRL(saleTotal)}
                   </span>
                 </div>
 
                 {exceedsStock && (
-                  <p className="mt-2.5 flex items-center gap-1.5 rounded-lg bg-rose-500/15 px-3 py-2 text-xs text-rose-200">
+                  <p className="mt-2.5 flex items-center gap-1.5 rounded-lg bg-rose-500/15 px-3 py-2 text-xs text-rose-300">
                     <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
                     Quantidade excede o saldo disponível ({selectedProduct.currentStock} un.).
                   </p>
@@ -202,18 +201,18 @@ export function QuickSaleDrawer({
             )}
           </div>
 
-          <div className="mt-6 flex gap-3">
+          <div className="mt-6 flex gap-2.5">
             <button
               type="button"
               onClick={onClose}
-              className="flex-1 rounded-xl border border-white/15 bg-white/5 px-4 py-2.5 text-sm font-medium text-slate-200 hover:bg-white/10"
+              className="flex-1 rounded-xl border border-white/[0.1] bg-white/[0.04] px-4 py-2.5 text-xs font-medium text-slate-200 hover:bg-white/[0.08]"
             >
               Cancelar
             </button>
             <button
               type="submit"
               disabled={submitting || exceedsStock}
-              className="flex-1 rounded-xl bg-cyan-400 px-4 py-2.5 text-sm font-bold text-[#050E1D] shadow-[0_0_24px_rgba(0,229,255,0.28)] transition hover:bg-cyan-300 disabled:opacity-50"
+              className="nx-btn-cobalt flex-1 rounded-xl px-4 py-2.5 text-xs font-semibold disabled:opacity-50"
             >
               {submitting ? 'Registrando…' : 'Confirmar Venda'}
             </button>

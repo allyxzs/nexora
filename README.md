@@ -5,16 +5,22 @@
 A smart, AI-powered business management platform designed to identify operational risks, predict potential problems, and automate decision-making before they become costly. Combining predictive analytics, intelligent monitoring, financial insights, inventory management, and automated alerts into one unified ecosystem.
 
 <p align="center">
-  <img src="docs/assets/nexora-walkthrough.gif" alt="NEXORA — Walkthrough completo da interface" width="100%" />
+  <img src="docs/assets/01-hero-landing.png" alt="NEXORA — Hero SaaS e Workspace Interativo Embutido" width="100%" />
 </p>
 
 ---
 
 ## Interface & Demonstração Interativa
 
-### Inteligência Proativa em Tempo Real (Venda Preditiva + Reposição em 1 Clique)
+### Walkthrough Completo (Hero SaaS → Board de Riscos → Analytics → Alertas → NEXORA BRAIN)
 
-Antes mesmo de confirmar uma venda no drawer **Venda Rápida**, o motor determinístico projeta o novo saldo e os novos dias de cobertura; ao acionar **Simular reposição**, os KPIs, a **Saúde Operacional** e o destaque do **NEXORA BRAIN** são recalculados instantaneamente.
+<p align="center">
+  <img src="docs/assets/nexora-walkthrough.gif" alt="NEXORA — Walkthrough completo da interface" width="100%" />
+</p>
+
+### Inteligência Proativa em Tempo Real (`⌘K` + Venda Preditiva + Reposição em 1 Clique)
+
+Antes mesmo de confirmar uma venda no drawer **Venda Rápida**, o motor determinístico projeta o novo saldo e os novos dias de cobertura; ao acionar **Repor**, o **Board de Riscos**, a **Saúde Operacional** e o destaque do **NEXORA BRAIN** são recalculados instantaneamente.
 
 <p align="center">
   <img src="docs/assets/nexora-proactive-flow.gif" alt="NEXORA — Fluxo proativo de venda rápida e reposição em 1 clique" width="100%" />
@@ -22,30 +28,23 @@ Antes mesmo de confirmar uma venda no drawer **Venda Rápida**, o motor determin
 
 ### Galeria de Telas
 
-| Dashboard de Operações & NEXORA BRAIN Spotlight | Matriz Determinística — NEXORA STOCK |
-| :---------------------------------------------: | :----------------------------------: |
-| ![Dashboard de Operações](docs/assets/01-dashboard.png) | ![NEXORA STOCK](docs/assets/02-stock-matrix.png) |
-| *KPIs em tempo real, barra de cobertura vs. meta, gráficos interativos (Receita/Unidades) e Saúde Operacional na barra lateral.* | *Busca instantânea, filtros por risco, barras de cobertura por SKU, margem por produto e ajustes `-1 / +1 / +Repor`.* |
+| Workspace — Board de Riscos (5 Colunas) | Analytics & NEXORA BRAIN Spotlight |
+| :-------------------------------------: | :--------------------------------: |
+| ![Board de Riscos](docs/assets/02-workspace-board.png) | ![Analytics e Spotlight](docs/assets/03-analytics-spotlight.png) |
+| *Sidebar compacta com busca (`⌘K`), breadcrumb, abas segmentadas e quadro determinístico (`Crítico`, `Atenção`, `Monitorar`, `Saudável`, `Excesso`) com reposição em 1 clique.* | *KPIs ao vivo, destaque proativo do NEXORA BRAIN com barra de cobertura vs. meta e gráficos interativos em Recharts.* |
 
 | Venda Rápida com Previsão de Impacto | Assistente NEXORA BRAIN (Zero Alucinação) |
 | :----------------------------------: | :---------------------------------------: |
-| ![Venda Rápida Preditiva](docs/assets/03-quick-sale-drawer.png) | ![NEXORA BRAIN](docs/assets/04-brain-assistant.png) |
+| ![Venda Rápida Preditiva](docs/assets/04-quick-sale-drawer.png) | ![NEXORA BRAIN](docs/assets/05-brain-assistant.png) |
 | *Simulação determinística do impacto em estoque e dias de duração antes de confirmar o pedido.* | *Chat em linguagem natural ancorado 100% no painel de Contexto Determinístico ao Vivo, com SKUs citados e ações sugeridas.* |
-
-<details>
-<summary><strong>Ver Central de Alertas Priorizados</strong></summary>
-<br />
-<p align="center">
-  <img src="docs/assets/05-alerts-center.png" alt="Central de Alertas Priorizados" width="100%" />
-</p>
-</details>
 
 ### Destaques de Experiência (UX)
 
+- **Hero SaaS Obsidian & Cobalt (`/`):** navbar flutuante em glassmorphism, anéis orbitais concêntricos, horizonte luminoso azul-cobalto e showcase interativo ao vivo do Workspace (com entrada direta para tela cheia via `/?mode=app` ou **Abrir App**).
+- **Board de Riscos Determinístico:** 5 filas priorizadas (`Crítico`, `Atenção`, `Monitorar`, `Saudável`, `Excesso`) com ordenação dinâmica (`Risco`, `Giro`, `Saldo`) e reposição em 1 clique.
 - **Command Palette (`⌘K` / `Ctrl+K`):** busca instantânea por SKU, produto, navegação entre módulos e ações rápidas.
 - **Saúde Operacional (0–100):** índice contínuo fixo na sidebar que reflete rupturas iminentes, itens em atenção e excesso de capital parado.
 - **Venda Rápida Preditiva:** slide-over acessível de qualquer tela com simulação ao vivo de saldo e cobertura antes da baixa.
-- **Reposição em 1 Clique:** acione a quantidade recomendada diretamente no Spotlight, na tabela de estoque ou na Central de Alertas.
 
 ---
 
@@ -85,7 +84,7 @@ Estoque em risco: "Fone Bluetooth X" (NX-AUD-001)
 | Camada | Tecnologia |
 | ------ | ---------- |
 | Frontend | React 19 + TypeScript + Vite |
-| Interface | Tailwind CSS v4 (Identidade: Deep Blue `#071426`, Electric Cyan `#00E5FF`, White `#FFFFFF`) |
+| Interface | Tailwind CSS v4 (Identidade: Obsidian `#030712`, Midnight Navy `#0D1322`, Luminous Cobalt `#2B8CFF`, White `#FFFFFF`) |
 | Gráficos | Recharts |
 | Aplicativo | PWA (`manifest.webmanifest`) |
 | Backend | Node.js + TypeScript + Express + Zod |
