@@ -1,28 +1,34 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import type { BrainResponse, RiskLevel, SaleRecord } from '@nexora/engine';
+import type { AlertSeverity, SaleRecord } from '@nexora/engine';
 import {
   Activity,
   AlertOctagon,
+  ArrowRight,
   Bell,
   Box,
   BrainCircuit,
   Building2,
   CheckCircle2,
+  Command,
   DollarSign,
   LayoutDashboard,
+  PackageCheck,
   Plus,
   RefreshCw,
-  Send,
+  Search,
   ShieldCheck,
   ShoppingCart,
-  TrendingDown,
-  TrendingUp,
+  Sparkles,
   Users,
   Wallet,
 } from 'lucide-react';
 import { BrainSpotlight } from './components/BrainSpotlight';
+import { BrainView, type BrainChatItem } from './components/BrainView';
+import { CommandPalette, type NavTab } from './components/CommandPalette';
 import { NexoraLogo } from './components/NexoraLogo';
 import { OperationsCharts } from './components/OperationsCharts';
+import { QuickSaleDrawer } from './components/QuickSaleDrawer';
+import { StockView } from './components/StockView';
 import {
   acknowledgeAlert,
   adjustProductStock,
@@ -32,43 +38,22 @@ import {
   registerSale,
   updateCompanyProfile,
   type DataModeState,
+  type NewProductPayload,
 } from './lib/client';
-
-type NavTab = 'dashboard' | 'stock' | 'sales' | 'alerts' | 'brain' | 'company';
 
 function formatBRL(value: number): string {
   return value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 }
 
-function riskBadge(level: RiskLevel) {
-  const styles: Record<RiskLevel, string> = {
-    CRITICAL: 'border-rose-400/35 bg-rose-500/15 text-rose-200',
-    WARNING: 'border-amber-400/35 bg-amber-500/15 text-amber-200',
-    WATCH: 'border-sky-400/35 bg-sky-500/15 text-sky-200',
-    OVERSTOCK: 'border-violet-400/35 bg-violet-500/15 text-violet-200',
-    HEALTHY: 'border-teal-400/35 bg-teal-500/15 text-teal-200',
-  };
-  const labels: Record<RiskLevel, string> = {
-    CRITICAL: 'Crítico',
-    WARNING: 'Atenção',
-    WATCH: 'Monitorar',
-    OVERSTOCK: 'Excesso',
-    HEALTHY: 'Saudável',
-  };
-  return (
-    <span
-      className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium ${styles[level]}`}
-    >
-      {labels[level]}
-    </span>
-  );
-}
-
-interface ChatItem {
-  id: string;
-  role: 'user' | 'brain';
-  text: string;
-  meta?: BrainResponse;
+function computeHealthScore(
+  total: number,
+  critical: number,
+  warning: number,
+  overstock: number
+): number {
+  if (total === 0) return 100;
+  const penalty = critical * 22 + warning * 10 + overstock * 6;
+  return Math.max(18, Math.min(100, 100 - Math.round((penalty / (total * 22)) * 82)));
 }
 
 export function App() {
@@ -78,21 +63,18 @@ export function App() {
   const [feedback, setFeedback] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // New Product form
-  const [newSku, setNewSku] = useState('');
-  const [newName, setNewName] = useState('');
-  const [newCategory, setNewCategory] = useState('Eletrônicos');
-  const [newSupplier, setNewSupplier] = useState('');
-  const [newStock, setNewStock] = useState(20);
-  const [newMinStock, setNewMinStock] = useState(8);
-  const [newCost, setNewCost] = useState(50);
-  const [newPrice, setNewPrice] = useState(119.9);
-  const [newLeadTime, setNewLeadTime] = useState(5);
+  // Overlays
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [quickSaleOpen, setQuickSaleOpen] = useState(false);
+  const [quickSaleProductId, setQuickSaleProductId] = useState<string | undefined>();
 
-  // Record Sale form
+  // Sales tab form
   const [saleProductId, setSaleProductId] = useState('');
   const [saleQty, setSaleQty] = useState(1);
   const [saleChannel, setSaleChannel] = useState<SaleRecord['channel']>('BALCAO');
+
+  // Alerts filter
+  const [alertFilter, setAlertFilter] = useState<'ALL' | AlertSeverity | 'ACK'>('ALL');
 
   // Company form
   const [companyName, setCompanyName] = useState('');
@@ -102,11 +84,11 @@ export function App() {
   // NEXORA BRAIN chat
   const [question, setQuestion] = useState('');
   const [askingBrain, setAskingBrain] = useState(false);
-  const [chatHistory, setChatHistory] = useState<ChatItem[]>([
+  const [chatHistory, setChatHistory] = useState<BrainChatItem[]>([
     {
       id: 'welcome',
       role: 'brain',
-      text: 'Olá! Sou o NEXORA BRAIN. Todas as minhas recomendações usam o motor determinístico de estoque e vendas em tempo real. Pergunte sobre rupturas, compras sugeridas, giro ou excesso de estoque.',
+      text: 'Olá! Sou o NEXORA BRAIN. Todas as minhas análises partem exclusivamente do motor determinístico de estoque e vendas em tempo real. Pergunte sobre rupturas críticas, plano de compras, giro ou excesso de estoque.',
     },
   ]);
 
@@ -130,68 +112,72 @@ export function App() {
     void refresh();
   }, [refresh]);
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setPaletteOpen((prev) => !prev);
+      } else if (e.key === 'Escape') {
+        setPaletteOpen(false);
+        setQuickSaleOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
   const notify = (msg: string) => {
     setErrorMsg(null);
     setFeedback(msg);
-    setTimeout(() => setFeedback(null), 3500);
+    setTimeout(() => setFeedback(null), 3800);
   };
 
-  const handleCreateProduct = async (e: FormEvent) => {
-    e.preventDefault();
+  const handleCreateProduct = async (payload: NewProductPayload) => {
     if (!state) return;
     try {
-      await createProduct(
-        {
-          sku: newSku,
-          name: newName,
-          category: newCategory,
-          supplier: newSupplier || 'Fornecedor Padrão',
-          currentStock: Number(newStock),
-          minStock: Number(newMinStock),
-          unitCost: Number(newCost),
-          unitPrice: Number(newPrice),
-          leadTimeDays: Number(newLeadTime),
-        },
-        state.source
-      );
-      setNewSku('');
-      setNewName('');
+      await createProduct(payload, state.source);
       await refresh();
-      notify('Produto cadastrado e monitorado pelo motor de previsão.');
+      notify(`SKU ${payload.sku.toUpperCase()} cadastrado e em monitoramento ativo.`);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Erro ao cadastrar produto.');
     }
   };
 
-  const handleQuickReplenish = async (productId: string, nextStock: number) => {
+  const handleAdjustStock = async (productId: string, nextStock: number) => {
     if (!state) return;
     try {
       await adjustProductStock(productId, nextStock, state.source);
       await refresh();
-      notify('Estoque atualizado e previsões recalculadas.');
+      notify('Saldo atualizado e previsões recalculadas em tempo real.');
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Erro ao atualizar estoque.');
     }
   };
 
-  const handleRegisterSale = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!state || !saleProductId) return;
+  const handleRegisterSalePayload = async (payload: {
+    productId: string;
+    quantity: number;
+    channel: SaleRecord['channel'];
+  }) => {
+    if (!state) return;
     try {
-      await registerSale(
-        {
-          productId: saleProductId,
-          quantity: Number(saleQty),
-          channel: saleChannel,
-        },
-        state.source
-      );
-      setSaleQty(1);
+      await registerSale(payload, state.source);
       await refresh();
-      notify('Venda registrada! Estoque, velocidade e alertas recalculados.');
+      notify('Venda registrada! Velocidade, cobertura e alertas recalculados.');
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Erro ao registrar venda.');
     }
+  };
+
+  const handleRegisterSaleForm = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!saleProductId) return;
+    await handleRegisterSalePayload({
+      productId: saleProductId,
+      quantity: Number(saleQty),
+      channel: saleChannel,
+    });
+    setSaleQty(1);
   };
 
   const handleAckAlert = async (alertId: string) => {
@@ -213,7 +199,7 @@ export function App() {
       state.source
     );
     await refresh();
-    notify('Dados da empresa atualizados.');
+    notify('Configurações da empresa salvas.');
   };
 
   const handleAskBrain = async (promptText?: string) => {
@@ -244,12 +230,17 @@ export function App() {
     }
   };
 
+  const jumpAndAskBrain = (prompt: string) => {
+    setActiveTab('brain');
+    void handleAskBrain(prompt);
+  };
+
   if (loading && !state) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#071426] text-slate-200">
-        <div className="flex items-center gap-3">
-          <RefreshCw className="h-5 w-5 animate-spin text-cyan-400" />
-          <span className="text-sm tracking-wide">Inicializando NEXORA…</span>
+      <div className="flex min-h-screen items-center justify-center bg-[#050E1D] text-slate-200">
+        <div className="flex items-center gap-3 rounded-2xl border border-cyan-400/25 bg-[#0B1C34] px-5 py-3.5">
+          <RefreshCw className="h-4 w-4 animate-spin text-cyan-400" />
+          <span className="text-sm font-medium tracking-wide">Inicializando NEXORA…</span>
         </div>
       </div>
     );
@@ -259,94 +250,239 @@ export function App() {
 
   const { snapshot, products, sales, source } = state;
   const openAlertsCount = snapshot.alerts.filter((a) => a.status === 'OPEN').length;
+  const healthScore = computeHealthScore(
+    snapshot.kpis.totalProducts,
+    snapshot.kpis.criticalCount,
+    snapshot.kpis.warningCount,
+    snapshot.kpis.overstockCount
+  );
 
-  const navItems: Array<{ id: NavTab; label: string; icon: typeof LayoutDashboard; badge?: number }> = [
-    { id: 'dashboard', label: 'Operações', icon: LayoutDashboard },
-    { id: 'stock', label: 'NEXORA STOCK', icon: Box },
-    { id: 'sales', label: 'Registrar Vendas', icon: ShoppingCart },
-    { id: 'alerts', label: 'Central de Alertas', icon: Bell, badge: openAlertsCount },
-    { id: 'brain', label: 'NEXORA BRAIN', icon: BrainCircuit },
-    { id: 'company', label: 'Empresa & Módulos', icon: Building2 },
+  const navItems: Array<{
+    id: NavTab;
+    label: string;
+    subtitle: string;
+    icon: typeof LayoutDashboard;
+    badge?: number;
+  }> = [
+    {
+      id: 'dashboard',
+      label: 'Operações',
+      subtitle: 'Monitoramento proativo, previsão de rupturas e proteção de receita',
+      icon: LayoutDashboard,
+    },
+    {
+      id: 'stock',
+      label: 'NEXORA STOCK',
+      subtitle: 'Matriz determinística de estoque, velocidade ponderada e reposição ideal',
+      icon: Box,
+    },
+    {
+      id: 'sales',
+      label: 'Registrar Vendas',
+      subtitle: 'Baixa imediata com simulação preditiva antes da confirmação',
+      icon: ShoppingCart,
+    },
+    {
+      id: 'alerts',
+      label: 'Central de Alertas',
+      subtitle: 'Riscos priorizados automaticamente por criticidade operacional',
+      icon: Bell,
+      badge: openAlertsCount,
+    },
+    {
+      id: 'brain',
+      label: 'NEXORA BRAIN',
+      subtitle: 'Assistente inteligente ancorado 100% nos cálculos do motor',
+      icon: BrainCircuit,
+    },
+    {
+      id: 'company',
+      label: 'Empresa & Módulos',
+      subtitle: 'Parâmetros da empresa, ecossistema NEXORA e planos SaaS',
+      icon: Building2,
+    },
   ];
+
+  const currentNav = navItems.find((i) => i.id === activeTab) ?? navItems[0];
+
+  // Sales tab preview calculation
+  const selectedSaleProduct = products.find((p) => p.id === saleProductId);
+  const selectedSaleForecast = snapshot.forecasts.find((f) => f.productId === saleProductId);
+  const projectedSaleStock = selectedSaleProduct
+    ? Math.max(0, selectedSaleProduct.currentStock - saleQty)
+    : 0;
+  const projectedSaleDays =
+    selectedSaleForecast && selectedSaleForecast.dailyVelocity > 0
+      ? Math.max(0, Math.round((projectedSaleStock / selectedSaleForecast.dailyVelocity) * 10) / 10)
+      : null;
+
+  const filteredAlerts = snapshot.alerts.filter((a) => {
+    if (alertFilter === 'ALL') return true;
+    if (alertFilter === 'ACK') return a.status === 'ACKNOWLEDGED';
+    return a.severity === alertFilter;
+  });
 
   return (
     <div className="flex min-h-screen flex-col lg:flex-row">
       {/* Sidebar */}
-      <aside className="border-b border-white/10 bg-[#08162B]/95 px-5 py-5 lg:w-72 lg:shrink-0 lg:border-b-0 lg:border-r">
-        <NexoraLogo />
+      <aside className="flex flex-col justify-between border-b border-white/[0.08] bg-[#061123]/95 px-5 py-5 backdrop-blur-xl lg:sticky lg:top-0 lg:h-screen lg:w-72 lg:shrink-0 lg:border-b-0 lg:border-r">
+        <div>
+          <NexoraLogo />
 
-        <nav className="mt-7 flex gap-1.5 overflow-x-auto pb-1 lg:flex-col lg:overflow-visible">
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            const active = activeTab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setActiveTab(item.id)}
-                className={`flex shrink-0 items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-medium transition ${
-                  active
-                    ? 'border border-cyan-400/35 bg-cyan-400/15 text-white shadow-[0_0_20px_rgba(0,229,255,0.1)]'
-                    : 'border border-transparent text-slate-300 hover:bg-white/5 hover:text-white'
+          <nav className="mt-7 flex gap-1.5 overflow-x-auto pb-1 lg:flex-col lg:overflow-visible">
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              const active = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setActiveTab(item.id)}
+                  className={`group relative flex shrink-0 items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-medium transition ${
+                    active
+                      ? 'border border-cyan-400/35 bg-gradient-to-r from-cyan-400/18 to-cyan-400/5 text-white shadow-[0_0_24px_rgba(0,229,255,0.1)]'
+                      : 'border border-transparent text-slate-400 hover:bg-white/[0.04] hover:text-slate-100'
+                  }`}
+                >
+                  {active && (
+                    <span className="absolute left-0 top-1/2 hidden h-5 w-1 -translate-y-1/2 rounded-r-full bg-cyan-400 lg:block" />
+                  )}
+                  <span className="flex items-center gap-2.5">
+                    <Icon
+                      className={`h-4 w-4 transition ${
+                        active ? 'text-cyan-300' : 'text-slate-500 group-hover:text-slate-300'
+                      }`}
+                    />
+                    {item.label}
+                  </span>
+                  {item.badge !== undefined && item.badge > 0 && (
+                    <span className="ml-2 rounded-full bg-rose-500 px-2 py-0.5 font-mono text-[10px] font-bold text-white shadow-[0_0_12px_rgba(244,63,94,0.45)]">
+                      {item.badge}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+
+        {/* Bottom Operational Health & Company Card */}
+        <div className="mt-6 hidden space-y-3 lg:block">
+          <div className="rounded-2xl border border-white/[0.08] bg-[#050E1D]/90 p-4">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                Saúde Operacional
+              </span>
+              <span
+                className={`font-mono text-sm font-bold ${
+                  healthScore >= 75
+                    ? 'text-teal-300'
+                    : healthScore >= 50
+                      ? 'text-amber-300'
+                      : 'text-rose-300'
                 }`}
               >
-                <span className="flex items-center gap-2.5">
-                  <Icon className={`h-4 w-4 ${active ? 'text-cyan-300' : 'text-slate-400'}`} />
-                  {item.label}
-                </span>
-                {item.badge !== undefined && item.badge > 0 && (
-                  <span className="ml-2 rounded-full bg-rose-500 px-2 py-0.5 text-[11px] font-semibold text-white">
-                    {item.badge}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </nav>
+                {healthScore}/100
+              </span>
+            </div>
+            <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+              <div
+                className={`h-full rounded-full transition-all duration-500 ${
+                  healthScore >= 75
+                    ? 'bg-gradient-to-r from-cyan-400 to-teal-300'
+                    : healthScore >= 50
+                      ? 'bg-gradient-to-r from-amber-400 to-cyan-400'
+                      : 'bg-gradient-to-r from-rose-500 to-amber-400'
+                }`}
+                style={{ width: `${healthScore}%` }}
+              />
+            </div>
+            <p className="mt-2 text-[11px] text-slate-400">
+              {snapshot.kpis.criticalCount > 0
+                ? `${snapshot.kpis.criticalCount} ruptura(s) iminente(s) detectada(s).`
+                : 'Operação protegida sem riscos críticos.'}
+            </p>
+          </div>
 
-        <div className="mt-8 hidden rounded-xl border border-white/10 bg-[#071426]/80 p-4 lg:block">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-cyan-300">
-            Empresa Ativa
-          </p>
-          <p className="mt-1 text-sm font-semibold text-white">{snapshot.company.name}</p>
-          <p className="text-xs text-slate-400">{snapshot.company.segment}</p>
-          <div className="mt-3 flex items-center gap-2 text-[11px] text-slate-400">
-            <span className="h-2 w-2 rounded-full bg-cyan-400" />
-            {source === 'API' ? 'Conectado à API Node.js' : 'Modo Local Determinístico'}
+          <div className="rounded-2xl border border-white/[0.08] bg-[#050E1D]/80 p-4">
+            <p className="text-[10px] font-bold uppercase tracking-widest text-cyan-300">
+              Empresa Ativa
+            </p>
+            <p className="mt-1 text-sm font-bold text-white">{snapshot.company.name}</p>
+            <p className="text-xs text-slate-400">{snapshot.company.segment}</p>
+            <div className="mt-3 flex items-center gap-2 font-mono text-[10px] text-slate-400">
+              <span className="h-2 w-2 rounded-full bg-cyan-400 shadow-[0_0_8px_#00E5FF]" />
+              {source === 'API' ? 'API Node.js Online' : 'Motor Local Ativo'}
+            </div>
           </div>
         </div>
       </aside>
 
-      {/* Main Content */}
-      <main className="flex-1 px-5 py-6 lg:px-9 lg:py-8">
-        <header className="mb-6 flex flex-wrap items-center justify-between gap-4">
+      {/* Main Workspace */}
+      <main className="flex-1 px-5 py-6 lg:px-8 lg:py-7">
+        {/* Top Command Bar */}
+        <header className="mb-6 flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.07] pb-5">
           <div>
-            <h1 className="text-2xl font-bold tracking-tight text-white">
-              {navItems.find((i) => i.id === activeTab)?.label}
-            </h1>
-            <p className="text-sm text-slate-400">
-              {snapshot.company.name} • Inteligência proativa para antecipar rupturas e proteger margens
+            <div className="flex items-center gap-2.5">
+              <h1 className="text-2xl font-extrabold tracking-tight text-white">
+                {currentNav.label}
+              </h1>
+              <span className="hidden rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-0.5 font-mono text-[11px] text-slate-300 sm:inline-flex">
+                {snapshot.company.name}
+              </span>
+            </div>
+            <p className="mt-1 text-xs text-slate-400 sm:text-sm">
+              {currentNav.subtitle}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => void refresh()}
-            className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-[#0B1D36] px-3.5 py-2 text-xs font-medium text-slate-200 transition hover:border-cyan-400/40 hover:text-white"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-            Recalcular previsões
-          </button>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setPaletteOpen(true)}
+              className="inline-flex items-center gap-2.5 rounded-xl border border-white/10 bg-[#0B1C34]/90 px-3.5 py-2 text-xs text-slate-300 transition hover:border-cyan-400/40 hover:text-white"
+            >
+              <Search className="h-3.5 w-3.5 text-cyan-300" />
+              <span className="hidden sm:inline">Buscar SKU ou ação…</span>
+              <kbd className="inline-flex items-center gap-0.5 rounded-md border border-white/15 bg-[#050E1D] px-1.5 py-0.5 font-mono text-[10px] text-slate-400">
+                <Command className="h-2.5 w-2.5" />K
+              </kbd>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setQuickSaleProductId(snapshot.spotlightForecast?.productId ?? products[0]?.id);
+                setQuickSaleOpen(true);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-cyan-400 px-3.5 py-2 text-xs font-bold text-[#050E1D] shadow-[0_0_20px_rgba(0,229,255,0.25)] transition hover:bg-cyan-300"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Venda Rápida
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void refresh()}
+              className="inline-flex items-center justify-center rounded-xl border border-white/10 bg-[#0B1C34]/90 p-2 text-slate-300 transition hover:border-cyan-400/40 hover:text-white"
+              title="Recalcular previsões"
+              aria-label="Recalcular previsões"
+            >
+              <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+            </button>
+          </div>
         </header>
 
+        {/* Feedback Toasts */}
         {feedback && (
-          <div className="mb-5 flex items-center gap-2 rounded-xl border border-teal-400/35 bg-teal-500/15 px-4 py-3 text-sm text-teal-100">
+          <div className="animate-fade-up mb-5 flex items-center gap-2.5 rounded-xl border border-teal-400/40 bg-teal-500/15 px-4 py-3 text-sm font-medium text-teal-100">
             <CheckCircle2 className="h-4 w-4 shrink-0 text-teal-300" />
             {feedback}
           </div>
         )}
 
         {errorMsg && (
-          <div className="mb-5 flex items-center gap-2 rounded-xl border border-rose-400/35 bg-rose-500/15 px-4 py-3 text-sm text-rose-100">
+          <div className="animate-fade-up mb-5 flex items-center gap-2.5 rounded-xl border border-rose-400/40 bg-rose-500/15 px-4 py-3 text-sm font-medium text-rose-100">
             <AlertOctagon className="h-4 w-4 shrink-0 text-rose-300" />
             {errorMsg}
           </div>
@@ -354,302 +490,191 @@ export function App() {
 
         {/* TAB 1: DASHBOARD */}
         {activeTab === 'dashboard' && (
-          <div className="space-y-6">
+          <div className="animate-fade-up space-y-6">
+            {/* KPI Strip */}
             <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-              <div className="rounded-2xl border border-white/10 bg-[#0B1D36]/90 p-5">
-                <div className="flex items-center justify-between text-slate-400">
-                  <span className="text-xs font-medium">SKUs em Risco Crítico</span>
-                  <AlertOctagon className="h-4 w-4 text-rose-400" />
+              <div className="nexora-card nexora-card-hover relative overflow-hidden rounded-2xl p-5">
+                <div className="absolute inset-x-0 top-0 h-0.5 bg-gradient-to-r from-rose-500/80 to-transparent" />
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-slate-400">
+                    SKUs em Risco Crítico
+                  </span>
+                  <span className="rounded-lg bg-rose-500/15 p-1.5 text-rose-300">
+                    <AlertOctagon className="h-4 w-4" />
+                  </span>
                 </div>
-                <p className="mt-2 text-3xl font-bold text-white">
-                  {snapshot.kpis.criticalCount}
-                </p>
-                <p className="mt-1 text-xs text-slate-400">
-                  +{snapshot.kpis.warningCount} em zona de atenção
+                <div className="mt-3 flex items-baseline gap-2.5">
+                  <p className="font-mono text-3xl font-extrabold tabular-nums text-white">
+                    {snapshot.kpis.criticalCount}
+                  </p>
+                  <span className="rounded-full bg-amber-400/15 px-2 py-0.5 text-[11px] font-semibold text-amber-200">
+                    +{snapshot.kpis.warningCount} atenção
+                  </span>
+                </div>
+                <p className="mt-1.5 text-xs text-slate-400">
+                  De {snapshot.kpis.totalProducts} produtos monitorados
                 </p>
               </div>
 
-              <div className="rounded-2xl border border-white/10 bg-[#0B1D36]/90 p-5">
-                <div className="flex items-center justify-between text-slate-400">
-                  <span className="text-xs font-medium">Receita em Risco (14d)</span>
-                  <Activity className="h-4 w-4 text-amber-300" />
+              <div className="nexora-card nexora-card-hover relative overflow-hidden rounded-2xl p-5">
+                <div className="absolute inset-x-0 top-0 h-0.5 bg-gradient-to-r from-amber-400/80 to-transparent" />
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-slate-400">
+                    Receita em Risco (14d)
+                  </span>
+                  <span className="rounded-lg bg-amber-400/15 p-1.5 text-amber-300">
+                    <Activity className="h-4 w-4" />
+                  </span>
                 </div>
-                <p className="mt-2 text-3xl font-bold text-amber-200">
+                <p className="mt-3 font-mono text-2xl font-extrabold tabular-nums text-amber-200 xl:text-[26px]">
                   {formatBRL(snapshot.kpis.totalRevenueAtRisk14d)}
                 </p>
-                <p className="mt-1 text-xs text-slate-400">
-                  Se não houver reposição
+                <p className="mt-1.5 text-xs text-slate-400">
+                  Perda evitável com reposição antecipada
                 </p>
               </div>
 
-              <div className="rounded-2xl border border-white/10 bg-[#0B1D36]/90 p-5">
-                <div className="flex items-center justify-between text-slate-400">
-                  <span className="text-xs font-medium">Receita (Últimos 14d)</span>
-                  <DollarSign className="h-4 w-4 text-cyan-300" />
+              <div className="nexora-card nexora-card-hover relative overflow-hidden rounded-2xl p-5">
+                <div className="absolute inset-x-0 top-0 h-0.5 bg-gradient-to-r from-cyan-400/90 to-transparent" />
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-slate-400">
+                    Receita (Últimos 14d)
+                  </span>
+                  <span className="rounded-lg bg-cyan-400/15 p-1.5 text-cyan-300">
+                    <DollarSign className="h-4 w-4" />
+                  </span>
                 </div>
-                <p className="mt-2 text-3xl font-bold text-white">
+                <p className="mt-3 font-mono text-2xl font-extrabold tabular-nums text-white xl:text-[26px]">
                   {formatBRL(snapshot.kpis.revenueLast14Days)}
                 </p>
-                <p className="mt-1 text-xs text-slate-400">
-                  {snapshot.kpis.unitsSoldLast14Days} unidades vendidas
+                <p className="mt-1.5 text-xs text-slate-400">
+                  <span className="font-mono text-cyan-300">
+                    {snapshot.kpis.unitsSoldLast14Days}
+                  </span>{' '}
+                  unidades vendidas no período
                 </p>
               </div>
 
-              <div className="rounded-2xl border border-white/10 bg-[#0B1D36]/90 p-5">
-                <div className="flex items-center justify-between text-slate-400">
-                  <span className="text-xs font-medium">Investimento Sugerido</span>
-                  <Box className="h-4 w-4 text-teal-300" />
+              <div className="nexora-card nexora-card-hover relative overflow-hidden rounded-2xl p-5">
+                <div className="absolute inset-x-0 top-0 h-0.5 bg-gradient-to-r from-teal-400/80 to-transparent" />
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-slate-400">
+                    Plano de Reposição
+                  </span>
+                  <span className="rounded-lg bg-teal-400/15 p-1.5 text-teal-300">
+                    <Box className="h-4 w-4" />
+                  </span>
                 </div>
-                <p className="mt-2 text-3xl font-bold text-white">
+                <p className="mt-3 font-mono text-2xl font-extrabold tabular-nums text-white xl:text-[26px]">
                   {formatBRL(snapshot.kpis.totalRecommendedReorderCost)}
                 </p>
-                <p className="mt-1 text-xs text-slate-400">
-                  {snapshot.kpis.totalUnitsInStock} un. atuais em estoque
+                <p className="mt-1.5 text-xs text-slate-400">
+                  <span className="font-mono text-slate-200">
+                    {snapshot.kpis.totalUnitsInStock}
+                  </span>{' '}
+                  un. atuais ({formatBRL(snapshot.kpis.inventoryValueAtCost)})
                 </p>
               </div>
             </div>
 
+            {/* Signature NEXORA BRAIN Spotlight */}
             <BrainSpotlight
               forecast={snapshot.spotlightForecast}
               onExploreStock={() => setActiveTab('stock')}
-              onQuickReplenish={handleQuickReplenish}
+              onAskBrain={jumpAndAskBrain}
+              onQuickReplenish={(id, nextStock) => void handleAdjustStock(id, nextStock)}
             />
 
+            {/* Analytics Pair */}
             <OperationsCharts
               salesSeries={snapshot.salesSeries}
               forecasts={snapshot.forecasts}
             />
+
+            {/* Live Proactive Alert Strip */}
+            <div className="nexora-card rounded-2xl p-5">
+              <div className="mb-4 flex items-center justify-between">
+                <div>
+                  <h3 className="text-sm font-bold text-white">
+                    Radar de Alertas Proativos
+                  </h3>
+                  <p className="text-xs text-slate-400">
+                    Sinais priorizados pelo motor determinístico
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('alerts')}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-cyan-300 hover:text-cyan-200"
+                >
+                  Ver central ({snapshot.alerts.length})
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+
+              <div className="grid gap-3 md:grid-cols-2">
+                {snapshot.alerts.slice(0, 4).map((alert) => (
+                  <div
+                    key={alert.id}
+                    className={`flex items-start justify-between gap-3 rounded-xl border p-3.5 ${
+                      alert.severity === 'CRITICAL'
+                        ? 'border-rose-400/30 bg-rose-500/[0.07]'
+                        : alert.severity === 'WARNING'
+                          ? 'border-amber-400/25 bg-amber-500/[0.07]'
+                          : 'border-violet-400/25 bg-violet-500/[0.07]'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-[10px] font-bold uppercase text-cyan-300">
+                          {alert.module}
+                        </span>
+                        <span className="text-[11px] font-semibold text-slate-300">
+                          • {alert.severity}
+                        </span>
+                      </div>
+                      <p className="mt-1 truncate text-sm font-semibold text-white">
+                        {alert.title}
+                      </p>
+                      <p className="mt-0.5 line-clamp-2 text-xs text-slate-300">
+                        {alert.recommendedAction}
+                      </p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
           </div>
         )}
 
         {/* TAB 2: NEXORA STOCK */}
         {activeTab === 'stock' && (
-          <div className="space-y-6">
-            <div className="overflow-hidden rounded-2xl border border-white/10 bg-[#0B1D36]/90">
-              <div className="border-b border-white/10 px-5 py-4">
-                <h2 className="text-base font-semibold text-white">
-                  Matriz Determinística de Estoque e Previsão
-                </h2>
-                <p className="text-xs text-slate-400">
-                  Velocidade calculada pela média ponderada dos últimos 7 e 14 dias.
-                </p>
-              </div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-sm">
-                  <thead className="border-b border-white/10 bg-[#071426]/60 text-xs uppercase text-slate-400">
-                    <tr>
-                      <th className="px-4 py-3">Produto</th>
-                      <th className="px-4 py-3">Estoque</th>
-                      <th className="px-4 py-3">Velocidade</th>
-                      <th className="px-4 py-3">Duração</th>
-                      <th className="px-4 py-3">Status</th>
-                      <th className="px-4 py-3">Compra Sugerida</th>
-                      <th className="px-4 py-3">Ação</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-white/5">
-                    {snapshot.forecasts.map((item) => (
-                      <tr key={item.productId} className="hover:bg-white/[0.03]">
-                        <td className="px-4 py-3.5">
-                          <div className="font-medium text-white">{item.productName}</div>
-                          <div className="text-xs text-slate-400">
-                            {item.sku} • {item.category}
-                          </div>
-                        </td>
-                        <td className="px-4 py-3.5 font-semibold text-white">
-                          {item.currentStock} un.
-                        </td>
-                        <td className="px-4 py-3.5 text-slate-200">
-                          <div className="flex items-center gap-1.5">
-                            <span>{item.dailyVelocity}/dia</span>
-                            {item.velocityTrend === 'RISING' && (
-                              <TrendingUp className="h-3.5 w-3.5 text-cyan-300" />
-                            )}
-                            {item.velocityTrend === 'FALLING' && (
-                              <TrendingDown className="h-3.5 w-3.5 text-slate-400" />
-                            )}
-                          </div>
-                        </td>
-                        <td className="px-4 py-3.5 text-slate-200">
-                          {item.daysUntilStockout !== null
-                            ? `${Math.round(item.daysUntilStockout)} dias`
-                            : 'Sem giro'}
-                        </td>
-                        <td className="px-4 py-3.5">{riskBadge(item.riskLevel)}</td>
-                        <td className="px-4 py-3.5">
-                          {item.recommendedOrderQty > 0 ? (
-                            <div>
-                              <span className="font-semibold text-cyan-300">
-                                +{item.recommendedOrderQty} un.
-                              </span>
-                              <div className="text-xs text-slate-400">
-                                {formatBRL(item.estimatedReorderCost)}
-                              </div>
-                            </div>
-                          ) : (
-                            <span className="text-xs text-slate-500">—</span>
-                          )}
-                        </td>
-                        <td className="px-4 py-3.5">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void handleQuickReplenish(
-                                item.productId,
-                                item.currentStock +
-                                  Math.max(item.recommendedOrderQty, 10)
-                              )
-                            }
-                            className="rounded-lg border border-cyan-400/30 bg-cyan-400/10 px-2.5 py-1 text-xs font-medium text-cyan-200 transition hover:bg-cyan-400/20"
-                          >
-                            + Repor
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
-            <form
-              onSubmit={(e) => void handleCreateProduct(e)}
-              className="rounded-2xl border border-white/10 bg-[#0B1D36]/90 p-5"
-            >
-              <div className="mb-4 flex items-center gap-2">
-                <Plus className="h-4 w-4 text-cyan-300" />
-                <h3 className="text-base font-semibold text-white">
-                  Cadastrar Novo Produto
-                </h3>
-              </div>
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                <label className="text-xs text-slate-300">
-                  SKU
-                  <input
-                    required
-                    value={newSku}
-                    onChange={(e) => setNewSku(e.target.value)}
-                    placeholder="NX-TEC-099"
-                    className="mt-1 w-full rounded-lg border border-white/15 bg-[#071426] px-3 py-2 text-sm text-white outline-none focus:border-cyan-400"
-                  />
-                </label>
-                <label className="text-xs text-slate-300">
-                  Nome do Produto
-                  <input
-                    required
-                    value={newName}
-                    onChange={(e) => setNewName(e.target.value)}
-                    placeholder="Teclado Mecânico Compacto"
-                    className="mt-1 w-full rounded-lg border border-white/15 bg-[#071426] px-3 py-2 text-sm text-white outline-none focus:border-cyan-400"
-                  />
-                </label>
-                <label className="text-xs text-slate-300">
-                  Categoria
-                  <input
-                    required
-                    value={newCategory}
-                    onChange={(e) => setNewCategory(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-white/15 bg-[#071426] px-3 py-2 text-sm text-white outline-none focus:border-cyan-400"
-                  />
-                </label>
-                <label className="text-xs text-slate-300">
-                  Fornecedor
-                  <input
-                    value={newSupplier}
-                    onChange={(e) => setNewSupplier(e.target.value)}
-                    placeholder="Distribuicao PulseTech"
-                    className="mt-1 w-full rounded-lg border border-white/15 bg-[#071426] px-3 py-2 text-sm text-white outline-none focus:border-cyan-400"
-                  />
-                </label>
-                <label className="text-xs text-slate-300">
-                  Estoque Inicial
-                  <input
-                    type="number"
-                    min={0}
-                    required
-                    value={newStock}
-                    onChange={(e) => setNewStock(Number(e.target.value))}
-                    className="mt-1 w-full rounded-lg border border-white/15 bg-[#071426] px-3 py-2 text-sm text-white outline-none focus:border-cyan-400"
-                  />
-                </label>
-                <label className="text-xs text-slate-300">
-                  Estoque Mínimo
-                  <input
-                    type="number"
-                    min={0}
-                    required
-                    value={newMinStock}
-                    onChange={(e) => setNewMinStock(Number(e.target.value))}
-                    className="mt-1 w-full rounded-lg border border-white/15 bg-[#071426] px-3 py-2 text-sm text-white outline-none focus:border-cyan-400"
-                  />
-                </label>
-                <label className="text-xs text-slate-300">
-                  Custo Unitário (R$)
-                  <input
-                    type="number"
-                    step="0.01"
-                    min={0}
-                    required
-                    value={newCost}
-                    onChange={(e) => setNewCost(Number(e.target.value))}
-                    className="mt-1 w-full rounded-lg border border-white/15 bg-[#071426] px-3 py-2 text-sm text-white outline-none focus:border-cyan-400"
-                  />
-                </label>
-                <label className="text-xs text-slate-300">
-                  Preço de Venda (R$)
-                  <input
-                    type="number"
-                    step="0.01"
-                    min={0}
-                    required
-                    value={newPrice}
-                    onChange={(e) => setNewPrice(Number(e.target.value))}
-                    className="mt-1 w-full rounded-lg border border-white/15 bg-[#071426] px-3 py-2 text-sm text-white outline-none focus:border-cyan-400"
-                  />
-                </label>
-                <label className="text-xs text-slate-300">
-                  Prazo de Entrega (dias)
-                  <input
-                    type="number"
-                    min={1}
-                    max={90}
-                    required
-                    value={newLeadTime}
-                    onChange={(e) => setNewLeadTime(Number(e.target.value))}
-                    className="mt-1 w-full rounded-lg border border-white/15 bg-[#071426] px-3 py-2 text-sm text-white outline-none focus:border-cyan-400"
-                  />
-                </label>
-              </div>
-              <button
-                type="submit"
-                className="mt-4 inline-flex items-center gap-2 rounded-lg bg-cyan-400 px-4 py-2 text-sm font-semibold text-[#071426] transition hover:bg-cyan-300"
-              >
-                <Plus className="h-4 w-4" />
-                Salvar produto
-              </button>
-            </form>
-          </div>
+          <StockView
+            forecasts={snapshot.forecasts}
+            onAdjustStock={handleAdjustStock}
+            onCreateProduct={handleCreateProduct}
+          />
         )}
 
         {/* TAB 3: SALES */}
         {activeTab === 'sales' && (
-          <div className="grid gap-6 lg:grid-cols-12">
+          <div className="animate-fade-up grid gap-6 lg:grid-cols-12">
             <form
-              onSubmit={(e) => void handleRegisterSale(e)}
-              className="rounded-2xl border border-white/10 bg-[#0B1D36]/90 p-5 lg:col-span-5"
+              onSubmit={(e) => void handleRegisterSaleForm(e)}
+              className="nexora-card rounded-2xl p-6 lg:col-span-5"
             >
-              <h2 className="text-base font-semibold text-white">Registrar Nova Venda</h2>
+              <h2 className="text-base font-bold text-white">Registrar Nova Venda</h2>
               <p className="mt-1 text-xs text-slate-400">
-                Cada venda atualiza o saldo de estoque e recalcula o risco de ruptura na hora.
+                Simule o impacto no saldo e nos dias de cobertura antes de confirmar.
               </p>
 
-              <div className="mt-4 space-y-4">
-                <label className="block text-xs text-slate-300">
+              <div className="mt-5 space-y-4">
+                <label className="block text-xs font-medium text-slate-300">
                   Produto
                   <select
                     value={saleProductId}
                     onChange={(e) => setSaleProductId(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-white/15 bg-[#071426] px-3 py-2.5 text-sm text-white outline-none focus:border-cyan-400"
+                    className="mt-1.5 w-full rounded-xl border border-white/15 bg-[#050E1D] px-3.5 py-2.5 text-sm text-white outline-none focus:border-cyan-400"
                   >
                     {products.map((p) => (
                       <option key={p.id} value={p.id}>
@@ -659,64 +684,105 @@ export function App() {
                   </select>
                 </label>
 
-                <label className="block text-xs text-slate-300">
-                  Quantidade
-                  <input
-                    type="number"
-                    min={1}
-                    required
-                    value={saleQty}
-                    onChange={(e) => setSaleQty(Number(e.target.value))}
-                    className="mt-1 w-full rounded-lg border border-white/15 bg-[#071426] px-3 py-2.5 text-sm text-white outline-none focus:border-cyan-400"
-                  />
-                </label>
+                <div className="grid grid-cols-2 gap-3">
+                  <label className="block text-xs font-medium text-slate-300">
+                    Quantidade
+                    <input
+                      type="number"
+                      min={1}
+                      required
+                      value={saleQty}
+                      onChange={(e) => setSaleQty(Math.max(1, Number(e.target.value)))}
+                      className="mt-1.5 w-full rounded-xl border border-white/15 bg-[#050E1D] px-3.5 py-2.5 font-mono text-sm text-white outline-none focus:border-cyan-400"
+                    />
+                  </label>
 
-                <label className="block text-xs text-slate-300">
-                  Canal de Venda
-                  <select
-                    value={saleChannel}
-                    onChange={(e) => setSaleChannel(e.target.value as SaleRecord['channel'])}
-                    className="mt-1 w-full rounded-lg border border-white/15 bg-[#071426] px-3 py-2.5 text-sm text-white outline-none focus:border-cyan-400"
-                  >
-                    <option value="BALCAO">Balcão / Loja Física</option>
-                    <option value="WHATSAPP">WhatsApp</option>
-                    <option value="ECOMMERCE">E-commerce</option>
-                    <option value="MARKETPLACE">Marketplace</option>
-                  </select>
-                </label>
+                  <label className="block text-xs font-medium text-slate-300">
+                    Canal
+                    <select
+                      value={saleChannel}
+                      onChange={(e) =>
+                        setSaleChannel(e.target.value as SaleRecord['channel'])
+                      }
+                      className="mt-1.5 w-full rounded-xl border border-white/15 bg-[#050E1D] px-3.5 py-2.5 text-sm text-white outline-none focus:border-cyan-400"
+                    >
+                      <option value="BALCAO">Balcão</option>
+                      <option value="WHATSAPP">WhatsApp</option>
+                      <option value="ECOMMERCE">E-commerce</option>
+                      <option value="MARKETPLACE">Marketplace</option>
+                    </select>
+                  </label>
+                </div>
+
+                {selectedSaleProduct && selectedSaleForecast && (
+                  <div className="rounded-xl border border-cyan-400/25 bg-cyan-400/[0.07] p-4">
+                    <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-cyan-300">
+                      <Sparkles className="h-3.5 w-3.5" />
+                      Previsão de Impacto
+                    </p>
+                    <div className="mt-2.5 flex items-center justify-between text-xs text-slate-300">
+                      <span>Estoque após venda:</span>
+                      <span className="font-mono font-bold text-white">
+                        {selectedSaleProduct.currentStock} → {projectedSaleStock} un.
+                      </span>
+                    </div>
+                    <div className="mt-1.5 flex items-center justify-between text-xs text-slate-300">
+                      <span>Nova cobertura estimada:</span>
+                      <span className="font-mono font-bold text-amber-300">
+                        {projectedSaleDays !== null ? `${projectedSaleDays} dias` : '—'}
+                      </span>
+                    </div>
+                    <div className="mt-2 flex items-center justify-between border-t border-white/10 pt-2 text-xs">
+                      <span className="text-slate-400">Total da venda:</span>
+                      <span className="font-mono font-bold text-cyan-300">
+                        {formatBRL(selectedSaleProduct.unitPrice * saleQty)}
+                      </span>
+                    </div>
+                  </div>
+                )}
 
                 <button
                   type="submit"
-                  className="w-full rounded-lg bg-cyan-400 px-4 py-2.5 text-sm font-semibold text-[#071426] transition hover:bg-cyan-300"
+                  className="w-full rounded-xl bg-cyan-400 px-4 py-2.5 text-sm font-bold text-[#050E1D] shadow-[0_0_24px_rgba(0,229,255,0.25)] transition hover:bg-cyan-300"
                 >
                   Confirmar Venda e Recalcular
                 </button>
               </div>
             </form>
 
-            <div className="rounded-2xl border border-white/10 bg-[#0B1D36]/90 p-5 lg:col-span-7">
-              <h2 className="text-base font-semibold text-white">Vendas Recentes</h2>
+            <div className="nexora-card rounded-2xl p-6 lg:col-span-7">
+              <div className="flex items-center justify-between">
+                <h2 className="text-base font-bold text-white">Histórico Recente</h2>
+                <span className="font-mono text-xs text-slate-400">
+                  Últimos {Math.min(12, sales.length)} registros
+                </span>
+              </div>
               <div className="mt-4 space-y-2.5">
                 {sales.slice(0, 12).map((sale) => {
                   const prod = products.find((p) => p.id === sale.productId);
                   return (
                     <div
                       key={sale.id}
-                      className="flex items-center justify-between rounded-xl border border-white/5 bg-[#071426]/65 px-4 py-3 text-sm"
+                      className="flex items-center justify-between rounded-xl border border-white/[0.06] bg-[#050E1D]/70 px-4 py-3 text-sm transition hover:border-cyan-400/25"
                     >
                       <div>
-                        <p className="font-medium text-white">
+                        <p className="font-semibold text-white">
                           {prod?.name ?? sale.productId}
                         </p>
-                        <p className="text-xs text-slate-400">
-                          {sale.channel} • {new Date(sale.soldAt).toLocaleDateString('pt-BR')}
-                        </p>
+                        <div className="mt-0.5 flex items-center gap-2 text-xs text-slate-400">
+                          <span className="rounded bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10px] text-cyan-200">
+                            {sale.channel}
+                          </span>
+                          <span>{new Date(sale.soldAt).toLocaleDateString('pt-BR')}</span>
+                        </div>
                       </div>
                       <div className="text-right">
-                        <p className="font-semibold text-cyan-300">
+                        <p className="font-mono font-bold text-cyan-300">
                           {formatBRL(sale.totalAmount)}
                         </p>
-                        <p className="text-xs text-slate-400">{sale.quantity} un.</p>
+                        <p className="font-mono text-xs text-slate-400">
+                          {sale.quantity} un.
+                        </p>
                       </div>
                     </div>
                   );
@@ -728,254 +794,339 @@ export function App() {
 
         {/* TAB 4: ALERTS */}
         {activeTab === 'alerts' && (
-          <div className="space-y-4">
-            {snapshot.alerts.length === 0 ? (
-              <div className="rounded-2xl border border-white/10 bg-[#0B1D36]/90 p-8 text-center text-sm text-slate-400">
-                Nenhum alerta operacional ativo no momento.
+          <div className="animate-fade-up space-y-5">
+            <div className="nexora-card flex flex-wrap items-center justify-between gap-3 rounded-2xl p-4">
+              <div className="flex flex-wrap gap-2">
+                {(
+                  [
+                    { key: 'ALL', label: 'Todos' },
+                    { key: 'CRITICAL', label: 'Críticos' },
+                    { key: 'WARNING', label: 'Atenção' },
+                    { key: 'INFO', label: 'Excesso / Info' },
+                    { key: 'ACK', label: 'Cientes' },
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.key}
+                    type="button"
+                    onClick={() => setAlertFilter(tab.key)}
+                    className={`rounded-xl border px-3.5 py-1.5 text-xs font-semibold transition ${
+                      alertFilter === tab.key
+                        ? 'border-cyan-400/45 bg-cyan-400/15 text-cyan-200'
+                        : 'border-white/10 bg-[#050E1D]/60 text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
               </div>
-            ) : (
-              snapshot.alerts.map((alert) => (
-                <div
-                  key={alert.id}
-                  className={`rounded-2xl border p-5 ${
-                    alert.severity === 'CRITICAL'
-                      ? 'border-rose-400/35 bg-rose-500/10'
-                      : alert.severity === 'WARNING'
-                        ? 'border-amber-400/30 bg-amber-500/10'
-                        : 'border-violet-400/25 bg-violet-500/10'
-                  }`}
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="rounded-md bg-[#071426]/70 px-2 py-0.5 text-[11px] font-semibold tracking-wider text-cyan-300">
-                          NEXORA {alert.module}
-                        </span>
-                        <span className="text-xs font-medium text-slate-300">
-                          {alert.severity}
-                        </span>
-                      </div>
-                      <h3 className="mt-2 text-base font-semibold text-white">
-                        {alert.title}
-                      </h3>
-                      <p className="mt-1 text-sm text-slate-200">{alert.summary}</p>
-                      <p className="mt-2 text-xs text-cyan-200">
-                        Ação recomendada: {alert.recommendedAction}
-                      </p>
-                    </div>
+              <span className="font-mono text-xs text-slate-400">
+                {filteredAlerts.length} alerta(s) exibido(s)
+              </span>
+            </div>
 
-                    {alert.status === 'OPEN' ? (
-                      <button
-                        type="button"
-                        onClick={() => void handleAckAlert(alert.id)}
-                        className="rounded-lg border border-white/20 bg-[#071426]/70 px-3 py-1.5 text-xs font-medium text-white transition hover:border-cyan-400"
-                      >
-                        Marcar como ciente
-                      </button>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 text-xs text-teal-300">
-                        <CheckCircle2 className="h-3.5 w-3.5" />
-                        Ciente
-                      </span>
-                    )}
+            <div className="space-y-4">
+              {filteredAlerts.map((alert) => {
+                const targetForecast = snapshot.forecasts.find(
+                  (f) => f.productId === alert.productId
+                );
+                return (
+                  <div
+                    key={alert.id}
+                    className={`rounded-2xl border p-5 transition ${
+                      alert.severity === 'CRITICAL'
+                        ? 'border-rose-400/35 bg-gradient-to-r from-rose-500/12 to-[#081529]'
+                        : alert.severity === 'WARNING'
+                          ? 'border-amber-400/30 bg-gradient-to-r from-amber-500/10 to-[#081529]'
+                          : 'border-violet-400/30 bg-gradient-to-r from-violet-500/10 to-[#081529]'
+                    }`}
+                  >
+                    <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="rounded-md border border-cyan-400/30 bg-[#050E1D]/80 px-2 py-0.5 font-mono text-[10px] font-bold tracking-wider text-cyan-300">
+                            NEXORA {alert.module}
+                          </span>
+                          <span className="font-mono text-[11px] font-semibold text-slate-300">
+                            {alert.severity}
+                          </span>
+                        </div>
+
+                        <h3 className="mt-2 text-base font-bold text-white">
+                          {alert.title}
+                        </h3>
+                        <p className="mt-1 text-sm text-slate-200">{alert.summary}</p>
+
+                        <div className="mt-3 flex flex-wrap gap-2 font-mono text-xs">
+                          {alert.metrics.currentStock !== undefined && (
+                            <span className="rounded-lg border border-white/10 bg-[#050E1D]/70 px-2.5 py-1 text-slate-200">
+                              Saldo: {alert.metrics.currentStock} un.
+                            </span>
+                          )}
+                          {alert.metrics.daysUntilStockout !== null &&
+                            alert.metrics.daysUntilStockout !== undefined && (
+                              <span className="rounded-lg border border-white/10 bg-[#050E1D]/70 px-2.5 py-1 text-rose-200">
+                                Duração: {Math.round(alert.metrics.daysUntilStockout)}d
+                              </span>
+                            )}
+                          {alert.metrics.recommendedOrderQty !== undefined &&
+                            alert.metrics.recommendedOrderQty > 0 && (
+                              <span className="rounded-lg border border-cyan-400/25 bg-cyan-400/10 px-2.5 py-1 text-cyan-200">
+                                Pedido: +{alert.metrics.recommendedOrderQty} un.
+                              </span>
+                            )}
+                        </div>
+
+                        <p className="mt-3 text-xs font-medium text-cyan-200">
+                          Ação sugerida: {alert.recommendedAction}
+                        </p>
+                      </div>
+
+                      <div className="flex shrink-0 flex-wrap items-center gap-2">
+                        {targetForecast && targetForecast.recommendedOrderQty > 0 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void handleAdjustStock(
+                                targetForecast.productId,
+                                targetForecast.currentStock +
+                                  targetForecast.recommendedOrderQty
+                              )
+                            }
+                            className="inline-flex items-center gap-1.5 rounded-xl bg-cyan-400 px-3.5 py-2 text-xs font-bold text-[#050E1D] hover:bg-cyan-300"
+                          >
+                            <PackageCheck className="h-3.5 w-3.5" />
+                            Repor +{targetForecast.recommendedOrderQty} un.
+                          </button>
+                        )}
+
+                        {alert.status === 'OPEN' ? (
+                          <button
+                            type="button"
+                            onClick={() => void handleAckAlert(alert.id)}
+                            className="rounded-xl border border-white/20 bg-[#050E1D]/70 px-3.5 py-2 text-xs font-medium text-white transition hover:border-cyan-400"
+                          >
+                            Marcar como ciente
+                          </button>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 rounded-xl border border-teal-400/30 bg-teal-500/10 px-3 py-2 text-xs font-semibold text-teal-300">
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                            Ciente
+                          </span>
+                        )}
+                      </div>
+                    </div>
                   </div>
-                </div>
-              ))
-            )}
+                );
+              })}
+            </div>
           </div>
         )}
 
         {/* TAB 5: NEXORA BRAIN */}
         {activeTab === 'brain' && (
-          <div className="flex flex-col rounded-2xl border border-cyan-400/25 bg-[#0B1D36]/90 p-5">
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-4">
-              <div>
-                <h2 className="text-base font-semibold text-white">
-                  Assistente NEXORA BRAIN
-                </h2>
-                <p className="text-xs text-slate-400">
-                  Interpreta resultados reais do motor determinístico — sem inventar previsões.
-                </p>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {[
-                  'Qual o maior risco hoje?',
-                  'O que preciso comprar agora?',
-                  'Quais produtos têm mais giro?',
-                  'Há estoque parado?',
-                ].map((prompt) => (
-                  <button
-                    key={prompt}
-                    type="button"
-                    onClick={() => void handleAskBrain(prompt)}
-                    className="rounded-full border border-cyan-400/30 bg-cyan-400/10 px-3 py-1 text-xs text-cyan-200 transition hover:bg-cyan-400/20"
-                  >
-                    {prompt}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="max-h-[420px] space-y-3 overflow-y-auto pr-1">
-              {chatHistory.map((item) => (
-                <div
-                  key={item.id}
-                  className={`rounded-xl p-4 text-sm whitespace-pre-line ${
-                    item.role === 'user'
-                      ? 'ml-auto max-w-xl bg-cyan-400/15 text-white border border-cyan-400/30'
-                      : 'mr-auto max-w-2xl bg-[#071426]/85 text-slate-200 border border-white/10'
-                  }`}
-                >
-                  <p className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-cyan-300">
-                    {item.role === 'user'
-                      ? 'Você'
-                      : `NEXORA BRAIN ${item.meta ? `• ${item.meta.mode}` : ''}`}
-                  </p>
-                  {item.text}
-                </div>
-              ))}
-            </div>
-
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                void handleAskBrain();
-              }}
-              className="mt-4 flex gap-2"
-            >
-              <input
-                value={question}
-                onChange={(e) => setQuestion(e.target.value)}
-                placeholder="Pergunte sobre estoque, pedidos de compra, margem ou riscos…"
-                className="flex-1 rounded-xl border border-white/15 bg-[#071426] px-4 py-2.5 text-sm text-white outline-none focus:border-cyan-400"
-              />
-              <button
-                type="submit"
-                disabled={askingBrain}
-                className="inline-flex items-center gap-2 rounded-xl bg-cyan-400 px-4 py-2.5 text-sm font-semibold text-[#071426] transition hover:bg-cyan-300 disabled:opacity-60"
-              >
-                <Send className="h-4 w-4" />
-                Enviar
-              </button>
-            </form>
-          </div>
+          <BrainView
+            snapshot={snapshot}
+            chatHistory={chatHistory}
+            question={question}
+            asking={askingBrain}
+            onQuestionChange={setQuestion}
+            onAsk={handleAskBrain}
+          />
         )}
 
-        {/* TAB 6: COMPANY & ROADMAP */}
+        {/* TAB 6: COMPANY & ECOSYSTEM */}
         {activeTab === 'company' && (
-          <div className="grid gap-6 lg:grid-cols-12">
-            <form
-              onSubmit={(e) => void handleUpdateCompany(e)}
-              className="rounded-2xl border border-white/10 bg-[#0B1D36]/90 p-5 lg:col-span-5"
-            >
-              <h2 className="text-base font-semibold text-white">Cadastro da Empresa</h2>
-              <div className="mt-4 space-y-4">
-                <label className="block text-xs text-slate-300">
-                  Nome da Empresa
-                  <input
-                    required
-                    value={companyName}
-                    onChange={(e) => setCompanyName(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-white/15 bg-[#071426] px-3 py-2 text-sm text-white outline-none focus:border-cyan-400"
-                  />
-                </label>
-                <label className="block text-xs text-slate-300">
-                  Segmento
-                  <input
-                    required
-                    value={companySegment}
-                    onChange={(e) => setCompanySegment(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-white/15 bg-[#071426] px-3 py-2 text-sm text-white outline-none focus:border-cyan-400"
-                  />
-                </label>
-                <label className="block text-xs text-slate-300">
-                  Lead Time Padrão de Fornecedores (dias)
-                  <input
-                    type="number"
-                    min={1}
-                    max={90}
-                    value={companyLeadTime}
-                    onChange={(e) => setCompanyLeadTime(Number(e.target.value))}
-                    className="mt-1 w-full rounded-lg border border-white/15 bg-[#071426] px-3 py-2 text-sm text-white outline-none focus:border-cyan-400"
-                  />
-                </label>
-                <button
-                  type="submit"
-                  className="rounded-lg bg-cyan-400 px-4 py-2 text-sm font-semibold text-[#071426] transition hover:bg-cyan-300"
-                >
-                  Atualizar Empresa
-                </button>
-              </div>
-            </form>
+          <div className="animate-fade-up space-y-6">
+            <div className="grid gap-6 lg:grid-cols-12">
+              <form
+                onSubmit={(e) => void handleUpdateCompany(e)}
+                className="nexora-card rounded-2xl p-6 lg:col-span-5"
+              >
+                <h2 className="text-base font-bold text-white">Cadastro da Empresa</h2>
+                <p className="mt-1 text-xs text-slate-400">
+                  Parâmetros globais usados como padrão para novos produtos.
+                </p>
+                <div className="mt-5 space-y-4">
+                  <label className="block text-xs font-medium text-slate-300">
+                    Nome da Empresa
+                    <input
+                      required
+                      value={companyName}
+                      onChange={(e) => setCompanyName(e.target.value)}
+                      className="mt-1.5 w-full rounded-xl border border-white/15 bg-[#050E1D] px-3.5 py-2.5 text-sm text-white outline-none focus:border-cyan-400"
+                    />
+                  </label>
+                  <label className="block text-xs font-medium text-slate-300">
+                    Segmento
+                    <input
+                      required
+                      value={companySegment}
+                      onChange={(e) => setCompanySegment(e.target.value)}
+                      className="mt-1.5 w-full rounded-xl border border-white/15 bg-[#050E1D] px-3.5 py-2.5 text-sm text-white outline-none focus:border-cyan-400"
+                    />
+                  </label>
+                  <label className="block text-xs font-medium text-slate-300">
+                    Lead Time Padrão de Fornecedores (dias)
+                    <input
+                      type="number"
+                      min={1}
+                      max={90}
+                      value={companyLeadTime}
+                      onChange={(e) => setCompanyLeadTime(Number(e.target.value))}
+                      className="mt-1.5 w-full rounded-xl border border-white/15 bg-[#050E1D] px-3.5 py-2.5 font-mono text-sm text-white outline-none focus:border-cyan-400"
+                    />
+                  </label>
+                  <button
+                    type="submit"
+                    className="rounded-xl bg-cyan-400 px-5 py-2.5 text-xs font-bold text-[#050E1D] transition hover:bg-cyan-300"
+                  >
+                    Salvar Configurações
+                  </button>
+                </div>
+              </form>
 
-            <div className="rounded-2xl border border-white/10 bg-[#0B1D36]/90 p-5 lg:col-span-7">
-              <h2 className="text-base font-semibold text-white">
-                Ecossistema NEXORA — Módulos da Plataforma
-              </h2>
-              <p className="mt-1 text-xs text-slate-400">
-                Arquitetura modular expandindo a partir do MVP NEXORA STOCK.
-              </p>
+              <div className="nexora-card rounded-2xl p-6 lg:col-span-7">
+                <h2 className="text-base font-bold text-white">
+                  Ecossistema NEXORA — 5 Módulos Integrados
+                </h2>
+                <p className="mt-1 text-xs text-slate-400">
+                  Expansão modular a partir do MVP NEXORA STOCK + NEXORA BRAIN.
+                </p>
 
-              <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                {[
-                  {
-                    name: '01. NEXORA STOCK',
-                    status: 'Ativo (MVP)',
-                    desc: 'Previsão determinística de estoque, velocidade de vendas e reposição.',
-                    icon: Box,
-                    active: true,
-                  },
-                  {
-                    name: '02. NEXORA CLIENTS',
-                    status: 'Fase 2',
-                    desc: 'Clientes inativos, compromissos não confirmados e histórico.',
-                    icon: Users,
-                    active: false,
-                  },
-                  {
-                    name: '03. NEXORA FINANCE',
-                    status: 'Fase 3',
-                    desc: 'Contas a vencer, despesas incomuns e projeção de fluxo de caixa.',
-                    icon: Wallet,
-                    active: false,
-                  },
-                  {
-                    name: '04. NEXORA GUARD',
-                    status: 'Fase 4',
-                    desc: 'Registro de defeitos, falhas recorrentes e manutenção preventiva.',
-                    icon: ShieldCheck,
-                    active: false,
-                  },
-                ].map((mod) => {
-                  const Icon = mod.icon;
-                  return (
-                    <div
-                      key={mod.name}
-                      className={`rounded-xl border p-4 ${
-                        mod.active
-                          ? 'border-cyan-400/35 bg-cyan-400/10'
-                          : 'border-white/10 bg-[#071426]/65'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between">
-                        <Icon
-                          className={`h-4 w-4 ${mod.active ? 'text-cyan-300' : 'text-slate-400'}`}
-                        />
-                        <span className="text-[11px] font-semibold text-cyan-300">
-                          {mod.status}
-                        </span>
+                <div className="mt-5 grid gap-3 sm:grid-cols-2">
+                  {[
+                    {
+                      name: '01. NEXORA STOCK',
+                      status: 'Ativo (MVP)',
+                      desc: 'Velocidade de vendas, previsão de ruptura, ponto de reposição e excesso.',
+                      icon: Box,
+                      active: true,
+                    },
+                    {
+                      name: '02. NEXORA CLIENTS',
+                      status: 'Fase 2',
+                      desc: 'Clientes inativos, compromissos não confirmados e histórico.',
+                      icon: Users,
+                      active: false,
+                    },
+                    {
+                      name: '03. NEXORA FINANCE',
+                      status: 'Fase 3',
+                      desc: 'Contas a vencer, despesas incomuns e projeção de fluxo de caixa.',
+                      icon: Wallet,
+                      active: false,
+                    },
+                    {
+                      name: '04. NEXORA GUARD',
+                      status: 'Fase 4',
+                      desc: 'Registro de defeitos, falhas recorrentes e manutenção preventiva.',
+                      icon: ShieldCheck,
+                      active: false,
+                    },
+                  ].map((mod) => {
+                    const Icon = mod.icon;
+                    return (
+                      <div
+                        key={mod.name}
+                        className={`rounded-xl border p-4 ${
+                          mod.active
+                            ? 'border-cyan-400/40 bg-cyan-400/10'
+                            : 'border-white/10 bg-[#050E1D]/70'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between">
+                          <Icon
+                            className={`h-4 w-4 ${
+                              mod.active ? 'text-cyan-300' : 'text-slate-400'
+                            }`}
+                          />
+                          <span
+                            className={`rounded-md px-2 py-0.5 font-mono text-[10px] font-semibold ${
+                              mod.active
+                                ? 'bg-cyan-400/20 text-cyan-200'
+                                : 'bg-white/5 text-slate-400'
+                            }`}
+                          >
+                            {mod.status}
+                          </span>
+                        </div>
+                        <h3 className="mt-2.5 text-sm font-bold text-white">{mod.name}</h3>
+                        <p className="mt-1 text-xs leading-relaxed text-slate-400">
+                          {mod.desc}
+                        </p>
                       </div>
-                      <h3 className="mt-2 text-sm font-semibold text-white">{mod.name}</h3>
-                      <p className="mt-1 text-xs text-slate-400">{mod.desc}</p>
-                    </div>
-                  );
-                })}
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            {/* SaaS Plans Preview */}
+            <div className="nexora-card rounded-2xl p-6">
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-bold text-white">
+                    Modelo Comercial SaaS (Visão de Produto)
+                  </h2>
+                  <p className="text-xs text-slate-400">
+                    Estrutura hipotética de planos por maturidade operacional
+                  </p>
+                </div>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                {[
+                  { tier: 'Starter', price: 'Gratuito', desc: '1 empresa • NEXORA STOCK básico', highlight: false },
+                  { tier: 'Professional', price: 'R$ 39,90/mês', desc: 'SKUs ilimitados • Alertas + BRAIN', highlight: true },
+                  { tier: 'Business', price: 'R$ 89,90/mês', desc: 'Todos os módulos + equipe', highlight: false },
+                  { tier: 'Enterprise', price: 'Personalizado', desc: 'Multi-unidades + ERP + SLA', highlight: false },
+                ].map((plan) => (
+                  <div
+                    key={plan.tier}
+                    className={`rounded-xl border p-4 ${
+                      plan.highlight
+                        ? 'border-cyan-400/45 bg-cyan-400/10'
+                        : 'border-white/10 bg-[#050E1D]/70'
+                    }`}
+                  >
+                    <p className="text-xs font-bold uppercase tracking-wider text-cyan-300">
+                      {plan.tier}
+                    </p>
+                    <p className="mt-1 font-mono text-lg font-extrabold text-white">
+                      {plan.price}
+                    </p>
+                    <p className="mt-1 text-xs text-slate-400">{plan.desc}</p>
+                  </div>
+                ))}
               </div>
             </div>
           </div>
         )}
       </main>
+
+      {/* Command Palette & Quick Sale Drawer */}
+      <CommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        forecasts={snapshot.forecasts}
+        onNavigate={setActiveTab}
+        onOpenQuickSale={(productId) => {
+          setQuickSaleProductId(productId);
+          setQuickSaleOpen(true);
+        }}
+        onAskBrain={jumpAndAskBrain}
+      />
+
+      <QuickSaleDrawer
+        open={quickSaleOpen}
+        initialProductId={quickSaleProductId}
+        products={products}
+        forecasts={snapshot.forecasts}
+        onClose={() => setQuickSaleOpen(false)}
+        onSubmit={handleRegisterSalePayload}
+      />
     </div>
   );
 }
+
 export default App;
